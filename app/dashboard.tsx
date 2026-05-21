@@ -32,8 +32,12 @@ export default function Dashboard({
   const router = useRouter();
   const [scope, setScope] = useState<"cameras" | "doors">("cameras");
 
-  const cameras = snapshot.cameras;
-  const doors = snapshot.doors;
+  // Unassigned (NA) devices are hidden from the dashboard — only SP1–SP6 are
+  // shown and counted. The snapshot still stores them, so this is reversible.
+  const dropUnassigned = <T,>(set: Record<string, T>): Record<string, T> =>
+    Object.fromEntries(Object.entries(set).filter(([k]) => k !== "Unassigned"));
+  const cameras = dropUnassigned(snapshot.cameras);
+  const doors = dropUnassigned(snapshot.doors);
 
   // ---- Totals for KPIs ----
   const camTotals = Object.values(cameras).reduce(
