@@ -139,10 +139,24 @@ export default function Dashboard({
           {overviewOrder.map((stage) => {
             const s = overviewSet[stage];
             const compPct = pct(s.completed, s.total);
-            const partialBase =
-              scope === "cameras" ? (s as CameraStage).online : (s as DoorStage).installed;
-            const partialCount = Math.max(0, partialBase - s.completed);
-            const partialPct = pct(partialCount, s.total);
+            // "Started" = the furthest tick reached on the real completion
+            // components for this device type (cameras: Installed/Online/
+            // Enrolled/FOV; doors: Installed/Online/Commissioned). Everything
+            // started-but-not-complete is shown amber; the rest is "not started".
+            const started =
+              scope === "cameras"
+                ? Math.max(
+                    s.installed,
+                    (s as CameraStage).online,
+                    (s as CameraStage).enrolled,
+                    (s as CameraStage).fov,
+                  )
+                : Math.max(
+                    s.installed,
+                    (s as DoorStage).online,
+                    (s as DoorStage).commissioned,
+                  );
+            const inProgressPct = pct(Math.max(0, started - s.completed), s.total);
             const pctClass = compPct >= 80 ? "high" : compPct >= 30 ? "mid" : "low";
             return (
               <div className="stage-row" key={stage}>
@@ -150,7 +164,7 @@ export default function Dashboard({
                 <div className="stage-bar-wrap">
                   <div className="stage-bar">
                     <div className="seg complete" style={{ width: compPct + "%" }}></div>
-                    <div className="seg partial" style={{ width: partialPct + "%" }}></div>
+                    <div className="seg partial" style={{ width: inProgressPct + "%" }}></div>
                   </div>
                 </div>
                 <div className="stage-counts">
@@ -160,6 +174,20 @@ export default function Dashboard({
               </div>
             );
           })}
+          <div className="stage-legend">
+            <div className="legend-item">
+              <span className="legend-dot" style={{ background: "var(--accent)" }}></span>
+              Complete <span className="legend-note">(all ticks)</span>
+            </div>
+            <div className="legend-item">
+              <span className="legend-dot" style={{ background: "var(--amber)" }}></span>
+              In progress <span className="legend-note">(started, not all ticks)</span>
+            </div>
+            <div className="legend-item">
+              <span className="legend-dot" style={{ background: "var(--t4)" }}></span>
+              Not started
+            </div>
+          </div>
         </div>
       </div>
 

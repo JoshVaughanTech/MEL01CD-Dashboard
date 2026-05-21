@@ -115,6 +115,10 @@ a { color: inherit; text-decoration: none; }
 .stage-pct.high { color: var(--accent); }
 .stage-pct.mid { color: var(--amber); }
 .stage-pct.low { color: var(--t3); }
+.stage-legend { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+.stage-legend .legend-item { font-size: 10px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--t2); display: flex; align-items: center; gap: 7px; }
+.stage-legend .legend-dot { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+.stage-legend .legend-note { color: var(--t3); font-weight: 400; letter-spacing: 0.5px; text-transform: none; }
 
 /* Tabs */
 .tabs { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 4px; gap: 2px; }
