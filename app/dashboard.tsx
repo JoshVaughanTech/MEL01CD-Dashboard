@@ -231,13 +231,15 @@ export default function Dashboard({
             counts only the final status.
           </li>
           <li>
-            <strong>Cameras:</strong> Online, Enrolled and FOV come from their dedicated boolean
-            columns (Z / AA / AB). Installed and Completed are read from STATUS.
+            <strong>Columns are matched by header name</strong> (STATUS, Installed, Online,
+            Enrolled, FOV…), so inserting or moving columns in the workbook won&apos;t break the
+            dashboard. Cameras read Installed / Online / Enrolled / FOV from their tick-box columns
+            when present; any missing metric falls back to STATUS. Completed always comes from STATUS.
           </li>
           <li>
-            <strong>Doors:</strong> the doors sheet has no per-stage boolean columns, so all door
-            metrics are derived from STATUS. They will start moving the moment door statuses are
-            updated in the matrix.
+            <strong>Doors:</strong> Installed / Online / Commissioned are read from their columns if
+            the sheet has them, otherwise derived from STATUS — so door metrics start moving the
+            moment door statuses (or tick-boxes) are filled in.
           </li>
           <li>
             <strong>Updated:</strong> {new Date(snapshot.generatedAt).toLocaleString("en-AU")} ·

@@ -4,33 +4,33 @@ import type { CameraStage, DoorStage, Snapshot } from "./types";
 /**
  * Parser for the "MEL01CD - Programming Matrix" workbook.
  *
- * Layout discovered from the live file (WIP-2):
- *  - Sheet "C2. CCTV - Cameras": header on row 3, data from row 4.
- *      A = STATUS, B = PROJECT SP STAGE, Z = ONLINE, AA = ENROLLED, AB = FOV.
- *  - Sheet "B2. EACS - Doors":  header on row 3, data from row 4.
- *      A = STATUS, B = PROJECT SP STAGE. (No boolean columns — progress is
- *      derived entirely from STATUS.)
+ * Columns are resolved BY HEADER NAME (not by fixed letter), so inserting,
+ * moving or renaming-around columns in the workbook does not break the
+ * dashboard. The header row is auto-detected as the first row containing both
+ * a "STATUS…" cell and an "…SP STAGE" cell.
  *
- * A row counts as a real device only when STATUS (col A) is non-empty. This is
- * the rule that reproduces the known record totals (451 cameras / 296 doors).
+ * Recognised camera columns: STATUS, PROJECT SP STAGE, INSTALLED, ONLINE,
+ * ENROLLED, FOV (the last four are checkbox/boolean columns when present).
+ * Recognised door columns:   STATUS, PROJECT SP STAGE, and — if present —
+ * INSTALLED, ONLINE, COMMISSIONED.
  *
- * STATUS lifecycle (from the sheet's own legend), treated as an ordered ladder:
+ * A row counts as a device only when its STATUS cell is non-empty (this is the
+ * rule that reproduces the 451 camera / 296 door record totals).
+ *
+ * STATUS lifecycle (from the sheet's own legend), used as a fallback when a
+ * dedicated boolean column is absent:
  *   Pending -> Installed -> Online -> In Genetec -> Completed
  */
 
 const CAMERA_SHEET = "C2. CCTV - Cameras";
 const DOOR_SHEET = "B2. EACS - Doors";
 
-// 0-based column indexes.
-const COL_STATUS = 0; // A
-const COL_STAGE = 1; // B
-const COL_CAM_ONLINE = 25; // Z
-const COL_CAM_ENROLLED = 26; // AA
-const COL_CAM_FOV = 27; // AB
-
-const HEADER_ROW_INDEX = 2; // row 3 (0-based)
-
 type Row = unknown[];
+
+function norm(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  return String(v).replace(/\s+/g, " ").trim().toUpperCase();
+}
 
 function asString(v: unknown): string {
   if (v === null || v === undefined) return "";
@@ -55,35 +55,78 @@ function statusRank(raw: unknown): number {
 }
 
 function normalizeStage(raw: unknown): string {
-  const s = asString(raw).toUpperCase();
+  const s = norm(raw);
   if (s === "" || s === "NA" || s === "N/A" || s === "TBC" || s === "UNASSIGNED") {
     return "Unassigned";
   }
   return s;
 }
 
-function readSheetRows(wb: XLSX.WorkBook, sheetName: string): Row[] {
+/** A resolved view of one sheet: header column map + data rows. */
+interface SheetView {
+  header: string[]; // normalized header labels by column index
+  rows: Row[]; // data rows (STATUS non-empty)
+  col: (logical: ColSpec) => number; // -1 when not found
+}
+
+interface ColSpec {
+  exact?: string[]; // match a header that equals one of these (normalized)
+  prefix?: string[]; // match a header that starts with one of these
+  includes?: string[]; // match a header that contains one of these
+}
+
+function findHeaderRowIndex(rows: Row[]): number {
+  const limit = Math.min(rows.length, 10);
+  for (let i = 0; i < limit; i++) {
+    const h = rows[i].map(norm);
+    const hasStatus = h.some((x) => x.startsWith("STATUS"));
+    const hasStage = h.some((x) => x.includes("SP STAGE"));
+    if (hasStatus && hasStage) return i;
+  }
+  return 2; // fallback: row 3
+}
+
+function makeView(wb: XLSX.WorkBook, sheetName: string): SheetView {
   const ws = wb.Sheets[sheetName];
   if (!ws) {
     throw new Error(
       `Sheet "${sheetName}" not found. Found sheets: ${wb.SheetNames.join(", ")}`,
     );
   }
-  const rows = XLSX.utils.sheet_to_json<Row>(ws, {
-    header: 1,
-    blankrows: false,
-    defval: "",
-  });
-  // Drop the title/header rows; keep only data rows that have a STATUS value.
-  return rows
-    .slice(HEADER_ROW_INDEX + 1)
-    .filter((r) => asString(r[COL_STATUS]) !== "");
+  const all = XLSX.utils.sheet_to_json<Row>(ws, { header: 1, blankrows: false, defval: "" });
+  const headerIdx = findHeaderRowIndex(all);
+  const header = (all[headerIdx] ?? []).map(norm);
+
+  const statusCol = header.findIndex((x) => x.startsWith("STATUS"));
+  const rows = all
+    .slice(headerIdx + 1)
+    .filter((r) => statusCol >= 0 && asString(r[statusCol]) !== "");
+
+  const col = (spec: ColSpec): number => {
+    if (spec.exact) {
+      const i = header.findIndex((h) => spec.exact!.includes(h));
+      if (i >= 0) return i;
+    }
+    if (spec.prefix) {
+      const i = header.findIndex((h) => spec.prefix!.some((p) => h.startsWith(p)));
+      if (i >= 0) return i;
+    }
+    if (spec.includes) {
+      const i = header.findIndex((h) => spec.includes!.some((p) => h.includes(p)));
+      if (i >= 0) return i;
+    }
+    return -1;
+  };
+
+  return { header, rows, col };
 }
+
+const STATUS: ColSpec = { prefix: ["STATUS"] };
+const STAGE: ColSpec = { includes: ["SP STAGE"] };
 
 function emptyCameraStage(): CameraStage {
   return { total: 0, installed: 0, online: 0, enrolled: 0, fov: 0, completed: 0 };
 }
-
 function emptyDoorStage(): DoorStage {
   return { total: 0, installed: 0, online: 0, commissioned: 0, completed: 0 };
 }
@@ -92,34 +135,42 @@ function parseCameras(wb: XLSX.WorkBook): {
   cameras: Record<string, CameraStage>;
   warnings: string[];
 } {
-  const rows = readSheetRows(wb, CAMERA_SHEET);
+  const v = makeView(wb, CAMERA_SHEET);
+  const cStatus = v.col(STATUS);
+  const cStage = v.col(STAGE);
+  const cInstalled = v.col({ exact: ["INSTALLED"] });
+  const cOnline = v.col({ exact: ["ONLINE"] });
+  const cEnrolled = v.col({ exact: ["ENROLLED"] });
+  const cFov = v.col({ exact: ["FOV"] });
+
   const cameras: Record<string, CameraStage> = {};
   const warnings: string[] = [];
 
-  for (const r of rows) {
-    const stage = normalizeStage(r[COL_STAGE]);
+  for (const r of v.rows) {
+    const stage = normalizeStage(r[cStage]);
     const s = (cameras[stage] ??= emptyCameraStage());
-    const rank = statusRank(r[COL_STATUS]);
-    const online = isTrue(r[COL_CAM_ONLINE]);
+    const rank = statusRank(r[cStatus]);
 
     s.total += 1;
-    if (rank >= 1) s.installed += 1;
-    if (online) s.online += 1;
-    if (isTrue(r[COL_CAM_ENROLLED])) s.enrolled += 1;
-    if (isTrue(r[COL_CAM_FOV])) s.fov += 1;
+    s.installed += (cInstalled >= 0 ? isTrue(r[cInstalled]) : rank >= 1) ? 1 : 0;
+    s.online += (cOnline >= 0 ? isTrue(r[cOnline]) : rank >= 2) ? 1 : 0;
+    s.enrolled += (cEnrolled >= 0 ? isTrue(r[cEnrolled]) : rank >= 3) ? 1 : 0;
+    s.fov += (cFov >= 0 ? isTrue(r[cFov]) : false) ? 1 : 0;
     if (rank >= 4) s.completed += 1;
   }
 
-  // Data-quality check: a camera reporting Online cannot physically be
-  // un-installed. Flag stages where the ONLINE flag outruns the STATUS field.
+  if (cInstalled < 0) {
+    warnings.push(
+      "Cameras: no INSTALLED column found in the sheet — Installed is derived from STATUS (anything past Pending).",
+    );
+  }
   for (const [stage, s] of Object.entries(cameras)) {
     if (s.online > s.installed) {
       warnings.push(
-        `Cameras ${stage}: ${s.online} online by camera flag but only ${s.installed} marked Installed+ in STATUS — STATUS likely lagging.`,
+        `Cameras ${stage}: ${s.online} online but only ${s.installed} installed — check the INSTALLED ticks for this stage.`,
       );
     }
   }
-
   return { cameras, warnings };
 }
 
@@ -127,31 +178,35 @@ function parseDoors(wb: XLSX.WorkBook): {
   doors: Record<string, DoorStage>;
   warnings: string[];
 } {
-  const rows = readSheetRows(wb, DOOR_SHEET);
+  const v = makeView(wb, DOOR_SHEET);
+  const cStatus = v.col(STATUS);
+  const cStage = v.col(STAGE);
+  const cInstalled = v.col({ exact: ["INSTALLED"] });
+  const cOnline = v.col({ exact: ["ONLINE"] });
+  const cCommissioned = v.col({ exact: ["COMMISSIONED"] });
+
   const doors: Record<string, DoorStage> = {};
   const warnings: string[] = [];
 
-  for (const r of rows) {
-    const stage = normalizeStage(r[COL_STAGE]);
+  for (const r of v.rows) {
+    const stage = normalizeStage(r[cStage]);
     const s = (doors[stage] ??= emptyDoorStage());
-    const rank = statusRank(r[COL_STATUS]);
+    const rank = statusRank(r[cStatus]);
 
     s.total += 1;
-    if (rank >= 1) s.installed += 1;
-    if (rank >= 2) s.online += 1;
-    if (rank >= 4) {
-      s.commissioned += 1;
-      s.completed += 1;
-    }
+    s.installed += (cInstalled >= 0 ? isTrue(r[cInstalled]) : rank >= 1) ? 1 : 0;
+    s.online += (cOnline >= 0 ? isTrue(r[cOnline]) : rank >= 2) ? 1 : 0;
+    s.commissioned += (cCommissioned >= 0 ? isTrue(r[cCommissioned]) : rank >= 4) ? 1 : 0;
+    if (rank >= 4) s.completed += 1;
   }
 
+  const usingStatusOnly = cInstalled < 0 && cOnline < 0 && cCommissioned < 0;
   const totalInstalled = Object.values(doors).reduce((a, s) => a + s.installed, 0);
-  if (Object.keys(doors).length > 0 && totalInstalled === 0) {
+  if (usingStatusOnly && Object.keys(doors).length > 0 && totalInstalled === 0) {
     warnings.push(
-      "Doors: every door is still Pending in STATUS — door rollout has not started, so all door metrics read 0%.",
+      "Doors: no progress columns in the sheet and every door still Pending in STATUS — all door metrics read 0% until the rollout begins.",
     );
   }
-
   return { doors, warnings };
 }
 
