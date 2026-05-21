@@ -17,8 +17,11 @@ import type { CameraStage, DoorStage, Snapshot } from "./types";
  * A row counts as a device only when its STATUS cell is non-empty (this is the
  * rule that reproduces the 451 camera / 296 door record totals).
  *
- * STATUS lifecycle (from the sheet's own legend), used as a fallback when a
- * dedicated boolean column is absent:
+ * COMPLETION is driven by the tick-boxes, not the STATUS field:
+ *   - a camera is complete when INSTALLED, ONLINE, ENROLLED and FOV are all ticked;
+ *   - a door is complete when INSTALLED, ONLINE and COMMISSIONED are all ticked.
+ * If those tick-box columns are not all present, completion falls back to the
+ * STATUS lifecycle (from the sheet's own legend):
  *   Pending -> Installed -> Online -> In Genetec -> Completed
  */
 
@@ -143,6 +146,10 @@ function parseCameras(wb: XLSX.WorkBook): {
   const cEnrolled = v.col({ exact: ["ENROLLED"] });
   const cFov = v.col({ exact: ["FOV"] });
 
+  // A camera is "complete" only when all four tick-boxes are ticked. This needs
+  // all four columns to exist; otherwise we fall back to the STATUS lifecycle.
+  const tickBased = cInstalled >= 0 && cOnline >= 0 && cEnrolled >= 0 && cFov >= 0;
+
   const cameras: Record<string, CameraStage> = {};
   const warnings: string[] = [];
 
@@ -151,12 +158,19 @@ function parseCameras(wb: XLSX.WorkBook): {
     const s = (cameras[stage] ??= emptyCameraStage());
     const rank = statusRank(r[cStatus]);
 
+    const inst = cInstalled >= 0 ? isTrue(r[cInstalled]) : rank >= 1;
+    const onl = cOnline >= 0 ? isTrue(r[cOnline]) : rank >= 2;
+    const enr = cEnrolled >= 0 ? isTrue(r[cEnrolled]) : rank >= 3;
+    const fov = cFov >= 0 ? isTrue(r[cFov]) : false;
+
     s.total += 1;
-    s.installed += (cInstalled >= 0 ? isTrue(r[cInstalled]) : rank >= 1) ? 1 : 0;
-    s.online += (cOnline >= 0 ? isTrue(r[cOnline]) : rank >= 2) ? 1 : 0;
-    s.enrolled += (cEnrolled >= 0 ? isTrue(r[cEnrolled]) : rank >= 3) ? 1 : 0;
-    s.fov += (cFov >= 0 ? isTrue(r[cFov]) : false) ? 1 : 0;
-    if (rank >= 4) s.completed += 1;
+    if (inst) s.installed += 1;
+    if (onl) s.online += 1;
+    if (enr) s.enrolled += 1;
+    if (fov) s.fov += 1;
+
+    const complete = tickBased ? inst && onl && enr && fov : rank >= 4;
+    if (complete) s.completed += 1;
   }
 
   if (cInstalled < 0) {
@@ -185,6 +199,10 @@ function parseDoors(wb: XLSX.WorkBook): {
   const cOnline = v.col({ exact: ["ONLINE"] });
   const cCommissioned = v.col({ exact: ["COMMISSIONED"] });
 
+  // A door is "complete" only when Installed, Online and Commissioned are all
+  // ticked. Needs all three columns; otherwise fall back to the STATUS ladder.
+  const tickBased = cInstalled >= 0 && cOnline >= 0 && cCommissioned >= 0;
+
   const doors: Record<string, DoorStage> = {};
   const warnings: string[] = [];
 
@@ -193,11 +211,17 @@ function parseDoors(wb: XLSX.WorkBook): {
     const s = (doors[stage] ??= emptyDoorStage());
     const rank = statusRank(r[cStatus]);
 
+    const inst = cInstalled >= 0 ? isTrue(r[cInstalled]) : rank >= 1;
+    const onl = cOnline >= 0 ? isTrue(r[cOnline]) : rank >= 2;
+    const comm = cCommissioned >= 0 ? isTrue(r[cCommissioned]) : rank >= 4;
+
     s.total += 1;
-    s.installed += (cInstalled >= 0 ? isTrue(r[cInstalled]) : rank >= 1) ? 1 : 0;
-    s.online += (cOnline >= 0 ? isTrue(r[cOnline]) : rank >= 2) ? 1 : 0;
-    s.commissioned += (cCommissioned >= 0 ? isTrue(r[cCommissioned]) : rank >= 4) ? 1 : 0;
-    if (rank >= 4) s.completed += 1;
+    if (inst) s.installed += 1;
+    if (onl) s.online += 1;
+    if (comm) s.commissioned += 1;
+
+    const complete = tickBased ? inst && onl && comm : rank >= 4;
+    if (complete) s.completed += 1;
   }
 
   const usingStatusOnly = cInstalled < 0 && cOnline < 0 && cCommissioned < 0;

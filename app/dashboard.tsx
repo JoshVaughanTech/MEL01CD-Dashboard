@@ -113,7 +113,7 @@ export default function Dashboard({
               <span className="pip"></span>Project SP Stage — Completion
             </div>
             <div className="section-sub">
-              Share of devices in a stage that have reached <em>Completed</em> status
+              Share of devices in a stage with <em>every tick-box ticked</em> (fully complete)
             </div>
           </div>
           <div className="tabs">
@@ -226,9 +226,9 @@ export default function Dashboard({
             records). A row counts as a device when its STATUS cell is filled in.
           </li>
           <li>
-            <strong>STATUS lifecycle:</strong> Pending → Installed → Online → In&nbsp;Genetec →
-            Completed. &ldquo;Installed&rdquo; counts any device past Pending; &ldquo;Completed&rdquo;
-            counts only the final status.
+            <strong>Completed = every tick-box ticked.</strong> A camera counts as complete only
+            when Installed, Online, Enrolled and FOV are all ticked; a door when Installed, Online
+            and Commissioned are all ticked. Missing any one means not complete.
           </li>
           <li>
             <strong>Columns are matched by header name</strong> (STATUS, Installed, Online,
