@@ -117,7 +117,8 @@ export default function Dashboard({
               <span className="pip"></span>Project SP Stage — Completion
             </div>
             <div className="section-sub">
-              Share of devices in a stage with <em>every tick-box ticked</em> (fully complete)
+              Overall progress per stage — <em>each step ticked counts toward the total</em>, so a
+              stage moves off 0% as soon as installation starts
             </div>
           </div>
           <div className="tabs">
@@ -138,39 +139,38 @@ export default function Dashboard({
         <div className="stage-overview">
           {overviewOrder.map((stage) => {
             const s = overviewSet[stage];
-            const compPct = pct(s.completed, s.total);
-            // "Started" = the furthest tick reached on the real completion
-            // components for this device type (cameras: Installed/Online/
-            // Enrolled/FOV; doors: Installed/Online/Commissioned). Everything
-            // started-but-not-complete is shown amber; the rest is "not started".
-            const started =
+            // Graduated completion: every tick-box is worth an equal share, so a
+            // stage gets partial credit as soon as installation starts. Cameras
+            // have 4 steps (Installed/Online/Enrolled/FOV), doors 3 (Installed/
+            // Online/Commissioned).
+            const steps = scope === "cameras" ? 4 : 3;
+            const ticks =
               scope === "cameras"
-                ? Math.max(
-                    s.installed,
-                    (s as CameraStage).online,
-                    (s as CameraStage).enrolled,
-                    (s as CameraStage).fov,
-                  )
-                : Math.max(
-                    s.installed,
-                    (s as DoorStage).online,
-                    (s as DoorStage).commissioned,
-                  );
-            const inProgressPct = pct(Math.max(0, started - s.completed), s.total);
-            const pctClass = compPct >= 80 ? "high" : compPct >= 30 ? "mid" : "low";
+                ? s.installed +
+                  (s as CameraStage).online +
+                  (s as CameraStage).enrolled +
+                  (s as CameraStage).fov
+                : s.installed + (s as DoorStage).online + (s as DoorStage).commissioned;
+            const ratio = s.total > 0 ? ticks / (steps * s.total) : 0;
+            const completionPct = Math.round(ratio * 100);
+            // Green = devices fully complete; amber = partial progress stacked on
+            // top so green + amber together equal the graduated completion %.
+            const greenWidth = s.total > 0 ? (s.completed / s.total) * 100 : 0;
+            const amberWidth = Math.max(0, ratio * 100 - greenWidth);
+            const pctClass = completionPct >= 80 ? "high" : completionPct >= 30 ? "mid" : "low";
             return (
               <div className="stage-row" key={stage}>
                 <div className="stage-name">{stage}</div>
                 <div className="stage-bar-wrap">
                   <div className="stage-bar">
-                    <div className="seg complete" style={{ width: compPct + "%" }}></div>
-                    <div className="seg partial" style={{ width: inProgressPct + "%" }}></div>
+                    <div className="seg complete" style={{ width: greenWidth + "%" }}></div>
+                    <div className="seg partial" style={{ width: amberWidth + "%" }}></div>
                   </div>
                 </div>
                 <div className="stage-counts">
-                  <strong>{fmt(s.completed)}</strong> / {fmt(s.total)}
+                  <strong>{fmt(s.completed)}</strong> / {fmt(s.total)} done
                 </div>
-                <div className={"stage-pct " + pctClass}>{compPct}%</div>
+                <div className={"stage-pct " + pctClass}>{completionPct}%</div>
               </div>
             );
           })}
@@ -181,7 +181,7 @@ export default function Dashboard({
             </div>
             <div className="legend-item">
               <span className="legend-dot" style={{ background: "var(--amber)" }}></span>
-              In progress <span className="legend-note">(started, not all ticks)</span>
+In progress <span className="legend-note">(partial credit per step)</span>
             </div>
             <div className="legend-item">
               <span className="legend-dot" style={{ background: "var(--t4)" }}></span>
