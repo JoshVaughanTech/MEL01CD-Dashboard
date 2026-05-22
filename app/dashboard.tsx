@@ -342,9 +342,13 @@ function Metric({
 }
 
 function CameraCard({ stage, s }: { stage: string; s: CameraStage }) {
-  const onlinePct = pct(s.online, s.total);
-  const tagCls = onlinePct >= 80 ? "done" : onlinePct > 0 ? "partial" : "zero";
-  const tagText = onlinePct >= 80 ? "On track" : onlinePct > 0 ? "In progress" : "Not started";
+  // Badge reflects overall progress across all four steps (same measure as the
+  // completion section), so a stage with installs underway reads "In progress"
+  // even before anything is online.
+  const progress = pct(s.installed + s.online + s.enrolled + s.fov, 4 * s.total);
+  const tagCls = progress >= 80 ? "done" : progress > 0 ? "partial" : "zero";
+  const tagText =
+    progress >= 100 ? "Complete" : progress >= 80 ? "On track" : progress > 0 ? "In progress" : "Not started";
   return (
     <div className="sp-card">
       <div className="sp-head">
@@ -363,9 +367,10 @@ function CameraCard({ stage, s }: { stage: string; s: CameraStage }) {
 }
 
 function DoorCard({ stage, s }: { stage: string; s: DoorStage }) {
-  const instPct = pct(s.installed, s.total);
-  const tagCls = instPct >= 80 ? "done" : instPct > 0 ? "partial" : "zero";
-  const tagText = instPct >= 80 ? "On track" : instPct > 0 ? "In progress" : "Not started";
+  const progress = pct(s.installed + s.online + s.commissioned, 3 * s.total);
+  const tagCls = progress >= 80 ? "done" : progress > 0 ? "partial" : "zero";
+  const tagText =
+    progress >= 100 ? "Complete" : progress >= 80 ? "On track" : progress > 0 ? "In progress" : "Not started";
   return (
     <div className="sp-card">
       <div className="sp-head">
